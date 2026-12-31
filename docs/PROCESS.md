@@ -23,4 +23,4 @@ Not possible for the agent: hearing the result. The automated tests show there i
 
 - The first test signal ended each note with a hard cut, which would have put a click in the *dry* signal and been blamed on the effect. The notes now fade out.
 - The benchmark first reported only the slowest single buffer. On a shared machine that number measured the operating system, not the plug-in (one reading was 18,000 % of a 0.33 ms deadline). It now reports the average, the 99.9th percentile and the worst case separately.
-- The duck amount was applied without smoothing in the first draft. The click test design made the gap obvious before it shipped; it is smoothed like every other control.
+- The duck amount was applied without smoothing in the first draft. It was caught in review before the first test run and is now smoothed like every other control.
