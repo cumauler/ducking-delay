@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 
+# Link the MSVC runtime statically so the Windows build needs no redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
+
 project(DuckingDelay VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -23,6 +27,7 @@ target_include_directories(dd_dsp INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 function(dd_strict target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
     endif()

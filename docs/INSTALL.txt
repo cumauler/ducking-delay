@@ -1,0 +1,26 @@
+DUCKING DELAY - how to try it
+
+Listen first (no installation needed)
+  Open the "listen" folder and play the WAV files in order:
+    1_dry.wav               the phrase on its own
+    2_delay_no_ducking.wav  ordinary delay
+    3_ducking_delay.wav     same delay with ducking on
+    4_knob_sweep.wav        every control jumped around while playing;
+                            listen here for clicks or crackle
+
+Windows
+  Plug-in:  copy the folder "Ducking Delay.vst3" to
+            C:\Program Files\Common Files\VST3
+            then rescan plug-ins in your host (REAPER: Options > Preferences >
+            Plug-ins > VST > Re-scan).
+  No host?  double-click "Ducking Delay.exe" (standalone, uses your sound card).
+  Measure:  double-click tools\dd_bench.exe in a terminal to print the
+            processor load of this computer at every buffer size.
+
+macOS
+  Copy "Ducking Delay.vst3" to ~/Library/Audio/Plug-Ins/VST3.
+  The build is not notarised: the first time, right-click the file and
+  choose Open, or run:  xattr -dr com.apple.quarantine "Ducking Delay.vst3"
+
+Linux
+  Copy "Ducking Delay.vst3" to ~/.vst3
