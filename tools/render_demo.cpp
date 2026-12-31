@@ -50,11 +50,12 @@ ddtest::Stereo render (const ddtest::Stereo& in, double sr, const dd::Params& p,
                                                         * (0.5 + 0.5 * std::sin (twoPi * t / 5.0))));
             q.amountDb = static_cast<float> (18.0 + 14.0 * std::sin (twoPi * t / 11.0));
 
+            // Time stays put for most of the file: while it moves, the echoes
+            // bend in pitch like a tape changing speed, which is expected but
+            // would mask everything else. One slow turn, then one jump.
             double timeMs = 380.0;
-            if (t >= 3.0)  timeMs = ramp (3.0, 6.0, 380.0, 300.0);
-            if (t >= 8.0)  timeMs = ramp (8.0, 12.0, 300.0, 450.0);
-            if (t >= 14.0) timeMs = ramp (14.0, 17.0, 450.0, 380.0);
-            if (t >= 18.0) timeMs = 190.0;
+            if (t >= 14.0) timeMs = ramp (14.0, 16.5, 380.0, 320.0);
+            if (t >= 18.0) timeMs = 160.0;
             q.delayMs = static_cast<float> (timeMs);
             d.setParams (q);
         }
