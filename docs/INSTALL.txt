@@ -14,8 +14,9 @@ Windows
             then rescan plug-ins in your host (REAPER: Options > Preferences >
             Plug-ins > VST > Re-scan).
   No host?  double-click "Ducking Delay.exe" (standalone, uses your sound card).
-  Measure:  double-click tools\dd_bench.exe in a terminal to print the
-            processor load of this computer at every buffer size.
+  Measure:  double-click "Measure this computer.bat". It prints the
+            processor load of this computer at every buffer size, runs the
+            click tests, and saves both to my_computer.txt.
 
 macOS
   Copy "Ducking Delay.vst3" to ~/Library/Audio/Plug-Ins/VST3.
