@@ -56,8 +56,10 @@ struct ClickResult
 };
 
 // Steady two-tone input, abrupt random preset changes, random block sizes.
+// With wobbleTime the delay time is also nudged by up to 1.5 ms on every block,
+// the way a hand on the Time knob (or host automation) moves it.
 ClickResult runAutomation (double sr, double seconds, bool smoothing, unsigned int seed,
-                           double freqL, double freqR, double amp)
+                           double freqL, double freqR, double amp, bool wobbleTime = false)
 {
     DuckingDelay d;
     d.setSmoothingEnabledForTests (smoothing);
@@ -69,6 +71,8 @@ ClickResult runAutomation (double sr, double seconds, bool smoothing, unsigned i
     std::uniform_int_distribution<int> blockDist (1, 1024);
     std::uniform_int_distribution<int> presetDist (0, static_cast<int> (presets.size()) - 1);
     std::uniform_real_distribution<double> gapDist (0.03, 0.40);
+    std::uniform_real_distribution<float> nudge (-1.5f, 1.5f);
+    Params current = presets[2];
 
     const auto total = static_cast<std::int64_t> (sr * seconds);
     std::vector<float> l (1024), r (1024);
@@ -82,9 +86,15 @@ ClickResult runAutomation (double sr, double seconds, bool smoothing, unsigned i
 
         if (pos >= nextChange)
         {
-            d.setParams (presets[static_cast<std::size_t> (presetDist (rng))]);
+            current = presets[static_cast<std::size_t> (presetDist (rng))];
+            d.setParams (current);
             nextChange = pos + static_cast<std::int64_t> (sr * gapDist (rng));
             ++res.paramChanges;
+        }
+        if (wobbleTime)
+        {
+            current.delayMs = std::min (1999.0f, std::max (20.0f, current.delayMs + nudge (rng)));
+            d.setParams (current);
         }
 
         for (int i = 0; i < n; ++i)
@@ -131,7 +141,8 @@ void testClicks()
         const double buildUp = 1.0 / (1.0 - fbMax);
         const double peakWet = amp * buildUp;
         const double rampBend = peakWet / (0.020 * sr) + 2.0 * peakWet / (0.045 * sr);
-        const double bound = 1.25 * (toneCurv * (1.0 + buildUp) + rampBend);
+        const double glidePitch = 1.15 * 1.15;   // a gliding read position bends pitch by up to 15 %
+        const double bound = 1.25 * (toneCurv * (1.0 + glidePitch * buildUp) + rampBend);
 
         const auto smooth = runAutomation (sr, 60.0, true, 11, freqL, freqR, amp);
         const auto raw    = runAutomation (sr, 60.0, false, 11, freqL, freqR, amp);
@@ -143,7 +154,12 @@ void testClicks()
         std::printf ("              worst jump without smoothing %.6f  (%.1f dBFS)  <- control, must fail\n",
                      raw.worstCurvature, 20.0 * std::log10 (raw.worstCurvature));
 
+        const auto wobble = runAutomation (sr, 60.0, true, 23, freqL, freqR, amp, true);
+        std::printf ("              worst jump, Time also wobbling   %.6f  (%.1f dBFS)\n",
+                     wobble.worstCurvature, 20.0 * std::log10 (wobble.worstCurvature));
+
         check (smooth.worstCurvature < bound, "no discontinuity with smoothing on");
+        check (wobble.worstCurvature < bound, "no discontinuity while the delay time is also moving continuously");
         check (raw.worstCurvature > 4.0 * bound, "control run (smoothing off) is caught by the detector");
     }
 }
@@ -384,6 +400,60 @@ void testMonoPath()
            "mono result matches the stereo result");
 }
 
+void testTimeKnobDrag()
+{
+    std::printf ("\n[8] Turning the Time knob by hand: no flutter\n");
+
+    // A steady tone through the delay (echo only), Time dragged 380 -> 250 ms
+    // over two seconds in host-sized steps. The echo's level must stay put.
+    // (Cross-fading on every small change would make it dip about ten times a
+    // second; an earlier version did exactly that, down to -8.3 dB.)
+    const double sr = 48000.0;
+    DuckingDelay d;
+    Params p;
+    p.delayMs = 380.0f; p.feedback = 0.0f; p.toneHz = 18000.0f; p.mix = 1.0f; p.amountDb = 0.0f;
+    d.setParams (p);
+    d.prepare (sr);
+
+    const int total = static_cast<int> (4.0 * sr);
+    std::vector<float> l (static_cast<std::size_t> (total)), r (l);
+    for (int i = 0; i < total; ++i)
+        l[static_cast<std::size_t> (i)] = r[static_cast<std::size_t> (i)]
+            = static_cast<float> (0.3 * std::sin (kTwoPi * 440.0 * static_cast<double> (i) / sr));
+
+    for (int pos = 0; pos < total; pos += 256)
+    {
+        const double t = static_cast<double> (pos) / sr;
+        const double f = std::min (1.0, std::max (0.0, (t - 1.5) / 2.0));
+        p.delayMs = static_cast<float> (380.0 - 130.0 * f);
+        d.setParams (p);
+        d.process (l.data() + pos, r.data() + pos, std::min (256, total - pos));
+    }
+
+    // peak level in 5 ms windows (more than two periods of the tone)
+    auto peakRange = [&] (double from, double to, double& lo, double& hi)
+    {
+        lo = 1.0e9; hi = 0.0;
+        const int win = static_cast<int> (0.005 * sr);
+        for (int w0 = static_cast<int> (from * sr); w0 + win <= static_cast<int> (to * sr); w0 += win)
+        {
+            double pk = 0.0;
+            for (int i = w0; i < w0 + win; ++i)
+                pk = std::max (pk, static_cast<double> (std::fabs (l[static_cast<std::size_t> (i)])));
+            lo = std::min (lo, pk);
+            hi = std::max (hi, pk);
+        }
+    };
+    double lo = 0, hi = 0, restLo = 0, restHi = 0;
+    peakRange (0.8, 1.4, restLo, restHi);
+    peakRange (1.6, 3.9, lo, hi);
+    const double dipDb = 20.0 * std::log10 (lo / restHi);
+    const double riseDb = 20.0 * std::log10 (hi / restHi);
+    std::printf ("    echo level while dragging: lowest %.2f dB, highest %+.2f dB relative to the knob at rest\n", dipDb, riseDb);
+
+    check (dipDb > -0.5 && riseDb < 0.5, "echo level stays within 0.5 dB while Time is dragged");
+}
+
 } // namespace
 
 int main()
@@ -398,6 +468,7 @@ int main()
     testStability();
     testSilenceAndDenormals();
     testMonoPath();
+    testTimeKnobDrag();
 
     std::printf ("\n%s (%d failed check%s)\n", failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED",
                  failures, failures == 1 ? "" : "s");

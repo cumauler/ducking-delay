@@ -30,32 +30,33 @@ No, and the repository proves it rather than claims it.
 **How clicks are avoided**
 
 - Every control is smoothed per sample (20 ms), so no gain ever steps.
-- A change of delay time cross-fades between two read positions over 45 ms. There is no jump and no pitch glide.
+- Turning the Time knob glides the read position (a gentle tape-like pitch bend, limited to 15 %), so the echo level never flutters. A large jump, such as changing the sync division, cross-fades between two read positions over 45 ms instead, so there is no pitch sweep.
 - The state advances per sample, never per buffer, so the result does not depend on the host's buffer size.
 - Nothing in the audio callback allocates, locks or calls the system.
 - Tiny values are kept out of the feedback loop, so a silent tail never falls into slow denormal arithmetic.
 
 **How it is tested** (`tests/dsp_tests.cpp`, runs on every push on all three platforms)
 
-1. **Click test.** A steady two-tone input, whose curvature is known exactly, runs for 60 s while every control jumps between extreme settings about 270 times, with random buffer sizes from 1 to 1024 samples. The largest sample-to-sample jump in the output must stay below what a smooth signal can produce. The same run with smoothing switched off must fail, which shows the detector can catch a click.
+1. **Click test.** A steady two-tone input, whose curvature is known exactly, runs for 60 s while every control jumps between extreme settings about 270 times, with random buffer sizes from 1 to 1024 samples. The largest sample-to-sample jump in the output must stay below what a smooth signal can produce. A second run also nudges the delay time on every buffer. The same run with smoothing switched off must fail, which shows the detector can catch a click.
 2. **Buffer-size invariance.** The same audio rendered with buffers of 1, 16, 32, 64, 128, 256, 480, 512, 1024, 2048, 4096 and random sizes is bit-identical.
 3. **Echo timing.** Echoes land on the exact sample; each repeat is quieter by the feedback amount.
 4. **Ducking.** Asking for 24 dB of ducking gives 24.00 dB; it engages within 80 ms and fully recovers.
 5. **Stability.** Full-scale noise at 95 % feedback, at 44.1, 48, 88.2, 96 and 192 kHz: no NaN, no runaway.
 6. **Silence.** 60 s of silence with flush-to-zero deliberately off: no subnormal numbers, no slowdown.
 7. **Mono.** The mono path matches the stereo path.
+8. **Turning the Time knob.** A steady tone's echo keeps its level within 0.5 dB while Time is dragged from 380 to 250 ms.
 
 Click test result, identical on GCC (Linux) and MSVC (Windows):
 
 | Sample rate | Worst jump, smoothing on | Limit | Worst jump, smoothing off (control) |
 |---|---|---|---|
-| 44.1 kHz | 0.0053 (-45.5 dBFS) | 0.0150 | 1.73 (+4.8 dBFS) |
-| 48 kHz | 0.0029 (-50.7 dBFS) | 0.0131 | 1.61 (+4.2 dBFS) |
-| 96 kHz | 0.0022 (-53.3 dBFS) | 0.0048 | 1.87 (+5.4 dBFS) |
+| 44.1 kHz | 0.0053 (-45.5 dBFS) | 0.0172 | 1.73 (+4.8 dBFS) |
+| 48 kHz | 0.0029 (-50.7 dBFS) | 0.0150 | 1.61 (+4.2 dBFS) |
+| 96 kHz | 0.0022 (-53.3 dBFS) | 0.0053 | 1.87 (+5.4 dBFS) |
 
 The plug-in itself also passes [pluginval](https://github.com/Tracktion/pluginval) at strictness 10, the strictest level, on Windows, macOS and Linux in CI.
 
-**By ear.** `4_knob_sweep.wav` in the download is a plucked phrase with every control jumping every 0.35 s. That is the file to listen to.
+**By ear.** In `4_knob_sweep.wav` in the download every control is turned while a phrase plays, the way hands turn knobs, and near the end the delay time halves in one step. That is the file to listen to.
 
 ## Processor load
 

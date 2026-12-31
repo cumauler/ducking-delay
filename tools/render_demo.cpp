@@ -7,8 +7,9 @@
 //   1_dry.wav               the phrase on its own
 //   2_delay_no_ducking.wav  ordinary delay (duck amount 0 dB)
 //   3_ducking_delay.wav     same settings with ducking on
-//   4_knob_sweep.wav        every control moved abruptly while playing
-//                           (this is the file to listen to for clicks)
+//   4_knob_sweep.wav        every control turned while playing, as hands
+//                           would turn the knobs, plus one tempo-sync style
+//                           jump (this is the file to listen to for clicks)
 //
 // SPDX-License-Identifier: MIT
 
@@ -27,24 +28,34 @@ ddtest::Stereo render (const ddtest::Stereo& in, double sr, const dd::Params& p,
 
     auto out = in;
     const int bs = 256;
-    int block = 0;
-    for (std::size_t pos = 0; pos < out.size(); pos += static_cast<std::size_t> (bs), ++block)
+    for (std::size_t pos = 0; pos < out.size(); pos += static_cast<std::size_t> (bs))
     {
         if (sweep)
         {
-            // every 0.35 s jump to a different, deliberately far-away setting
-            const int step = static_cast<int> (static_cast<double> (pos) / (0.35 * sr));
+            // Every control moves continuously, the way hands turn knobs, and
+            // near the end the delay time halves in one step, like switching
+            // the tempo-sync division.
+            const double t = static_cast<double> (pos) / sr;
+            const double twoPi = 6.283185307179586;
+            auto ramp = [t] (double from, double to, double a, double b)
+            {
+                const double f = std::min (1.0, std::max (0.0, (t - from) / (to - from)));
+                return a + (b - a) * f;
+            };
+
             dd::Params q = p;
-            const float times[] = { 380.0f, 160.0f, 750.0f, 250.0f, 1200.0f, 500.0f };
-            const float mixes[] = { 0.5f, 0.3f, 0.6f, 0.35f, 0.5f, 0.4f };   // never fully dry or fully wet: that sounds like a drop-out
-            const float fbs[]   = { 0.45f, 0.65f, 0.1f, 0.6f, 0.3f, 0.7f };
-            const float tones[] = { 5500.0f, 900.0f, 14000.0f, 2500.0f };
-            const float ducks[] = { 18.0f, 0.0f, 36.0f, 9.0f };
-            q.delayMs  = times[step % 6];
-            q.mix      = mixes[(step / 2) % 6];
-            q.feedback = fbs[(step / 3) % 6];
-            q.toneHz   = tones[step % 4];
-            q.amountDb = ducks[(step / 2) % 4];
+            q.mix      = static_cast<float> (0.45 + 0.15 * std::sin (twoPi * t / 7.0));
+            q.feedback = static_cast<float> (0.50 + 0.20 * std::sin (twoPi * t / 9.0 + 1.0));
+            q.toneHz   = static_cast<float> (std::exp (std::log (900.0) + (std::log (12000.0) - std::log (900.0))
+                                                        * (0.5 + 0.5 * std::sin (twoPi * t / 5.0))));
+            q.amountDb = static_cast<float> (18.0 + 14.0 * std::sin (twoPi * t / 11.0));
+
+            double timeMs = 380.0;
+            if (t >= 3.0)  timeMs = ramp (3.0, 6.0, 380.0, 300.0);
+            if (t >= 8.0)  timeMs = ramp (8.0, 12.0, 300.0, 450.0);
+            if (t >= 14.0) timeMs = ramp (14.0, 17.0, 450.0, 380.0);
+            if (t >= 18.0) timeMs = 190.0;
+            q.delayMs = static_cast<float> (timeMs);
             d.setParams (q);
         }
         const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (bs), out.size() - pos));

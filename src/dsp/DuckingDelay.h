@@ -7,8 +7,9 @@
 // Real-time rules followed in process():
 //   * no allocation, no locks, no system calls
 //   * every parameter is smoothed per sample (no zipper noise)
-//   * delay-time changes cross-fade between two read taps (no clicks, no
-//     pitch glide)
+//   * small delay-time changes glide (a gentle, tape-like pitch bend, no
+//     flutter while the Time knob is turned); large jumps cross-fade between
+//     two read positions (no click, no pitch sweep)
 //   * state advances per sample, so the output does not depend on how the
 //     host slices the audio into buffers
 //
@@ -61,6 +62,8 @@ public:
         duckAttack   = onePole (12.0);    // how fast the echoes get out of the way
         hpCoef       = 1.0f - std::exp (-2.0f * kPi * 70.0f / static_cast<float> (sr));
         fadeStep     = 1.0f / static_cast<float> (std::max (1.0, sr * 0.045)); // 45 ms tap cross-fade
+        glideCoef    = 1.0 - std::exp (-1.0 / (0.060 * sr));                    // 60 ms glide
+        jumpLimit    = 0.040 * sr;                                             // further than 40 ms: cross-fade
 
         applyTargets();
         reset();
@@ -82,7 +85,7 @@ public:
         lpCoef = lpCoefTarget;
         amount = amountTarget;
 
-        tapA = tapB = delayTarget;
+        delayNow = delayOld = static_cast<double> (delayTarget);
         fade = 1.0f;
         fading = false;
         gainReductionDb.store (0.0f, std::memory_order_relaxed);
@@ -125,7 +128,7 @@ public:
                 amount = amountTarget;
             }
 
-            // ---- delay-time changes: cross-fade to a new read tap -------------
+            // ---- delay-time changes ---------------------------------------------
             if (fading)
             {
                 fade += fadeStep;
@@ -133,36 +136,46 @@ public:
                 {
                     fade = 1.0f;
                     fading = false;
-                    tapA = tapB;
                 }
             }
-            if (! fading && delayTarget != tapB)
+            if (! fading)
             {
-                if (smoothingOn)
+                const double dist = static_cast<double> (delayTarget) - delayNow;
+                if (dist != 0.0)
                 {
-                    tapA = tapB;
-                    tapB = delayTarget;
-                    fade = 0.0f;
-                    fading = true;
-                }
-                else
-                {
-                    tapA = tapB = delayTarget;
+                    if (! smoothingOn)
+                    {
+                        delayNow = static_cast<double> (delayTarget);
+                    }
+                    else if (std::fabs (dist) <= jumpLimit)
+                    {
+                        // Glide: the read position slides, limited to a 15 % pitch bend.
+                        double step = glideCoef * dist;
+                        step = step > kMaxGlide ? kMaxGlide : (step < -kMaxGlide ? -kMaxGlide : step);
+                        delayNow += step;
+                        if (std::fabs (static_cast<double> (delayTarget) - delayNow) < 1.0e-3)
+                            delayNow = static_cast<double> (delayTarget);   // settle on a whole sample
+                    }
+                    else
+                    {
+                        // Jump: cross-fade from the old read position to the new one.
+                        delayOld = delayNow;
+                        delayNow = static_cast<double> (delayTarget);
+                        fade = 0.0f;
+                        fading = true;
+                    }
                 }
             }
 
             // ---- read the delay line -------------------------------------------
             float dl, dr;
+            readAt (delayNow, dl, dr);
+            if (fading)
             {
-                const std::size_t rb = (writePos - static_cast<std::size_t> (tapB)) & mask;
-                dl = bufL[rb];
-                dr = bufR[rb];
-                if (fading)
-                {
-                    const std::size_t ra = (writePos - static_cast<std::size_t> (tapA)) & mask;
-                    dl = bufL[ra] + fade * (dl - bufL[ra]);
-                    dr = bufR[ra] + fade * (dr - bufR[ra]);
-                }
+                float ol, orr;
+                readAt (delayOld, ol, orr);
+                dl = ol + fade * (dl - ol);
+                dr = orr + fade * (dr - orr);
             }
 
             // ---- feedback path: low-pass (tone) + gentle high-pass ----------------
@@ -212,10 +225,32 @@ private:
     static constexpr float kPi = 3.14159265358979f;
     static constexpr float kKneeDb = 12.0f;
     static constexpr float kAntiDenormal = 1.0e-20f;
+    static constexpr double kMaxGlide = 0.15;   // samples per sample
 
     float onePole (double ms) const
     {
         return 1.0f - static_cast<float> (std::exp (-1.0 / (0.001 * ms * sr)));
+    }
+
+    // Reads both channels 'delaySamples' behind the write position. Whole-sample
+    // delays (the resting state) are read directly; in-between positions, which
+    // only occur while gliding, are linearly interpolated.
+    void readAt (double delaySamples, float& l, float& r) const
+    {
+        const auto whole = static_cast<std::size_t> (delaySamples);
+        const auto frac = static_cast<float> (delaySamples - static_cast<double> (whole));
+        const std::size_t i0 = (writePos - whole) & mask;
+        if (frac == 0.0f)
+        {
+            l = bufL[i0];
+            r = bufR[i0];
+        }
+        else
+        {
+            const std::size_t i1 = (i0 - 1) & mask;
+            l = bufL[i0] + frac * (bufL[i1] - bufL[i0]);
+            r = bufR[i0] + frac * (bufR[i1] - bufR[i0]);
+        }
     }
 
     static float clampf (float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -250,8 +285,10 @@ private:
     std::size_t mask = 0, writePos = 0;
     int maxDelaySamples = 1;
 
-    // read taps
-    int delayTarget = 1, tapA = 1, tapB = 1;
+    // read positions, in samples behind the write position
+    int delayTarget = 1;
+    double delayNow = 1.0, delayOld = 1.0;
+    double glideCoef = 0.001, jumpLimit = 1000.0;
     float fade = 1.0f, fadeStep = 0.001f;
     bool fading = false;
 

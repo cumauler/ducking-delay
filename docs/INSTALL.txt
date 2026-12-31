@@ -5,7 +5,8 @@ Listen first (no installation needed)
     1_dry.wav               the phrase on its own
     2_delay_no_ducking.wav  ordinary delay
     3_ducking_delay.wav     same delay with ducking on
-    4_knob_sweep.wav        every control jumped around while playing;
+    4_knob_sweep.wav        every control turned while playing, plus one
+                            sudden change of delay time near the end;
                             listen here for clicks or crackle
 
 Windows
