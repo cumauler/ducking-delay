@@ -78,65 +78,54 @@ struct Stereo
     std::size_t size() const { return l.size(); }
 };
 
-// A plucked-string phrase (Karplus-Strong): short notes, then a gap, so both
-// "ducked while playing" and "echoes bloom in the gap" are audible.
-inline Stereo makePluckPhrase (double sampleRate, double seconds, unsigned int seed = 7)
+// A short phrase of soft, clean notes (a few decaying harmonics each), then a
+// gap, so both "ducked while playing" and "echoes bloom in the gap" are
+// audible. Deliberately free of noise and distortion, so anything rough in
+// the processed files would have to come from the effect.
+inline Stereo makePluckPhrase (double sampleRate, double seconds, unsigned int = 7)
 {
     const auto total = static_cast<std::size_t> (sampleRate * seconds);
     Stereo out;
     out.l.assign (total, 0.0f);
     out.r.assign (total, 0.0f);
 
-    std::mt19937 rng (seed);
-    std::uniform_real_distribution<float> noise (-1.0f, 1.0f);
-
-    // A minor pentatonic-ish riff: (start beat, MIDI note). 100 BPM.
+    // A minor riff: (start beat, MIDI note). 100 BPM.
     struct Note { double beat; int midi; };
     const Note riff[] = { { 0.0, 57 }, { 0.5, 60 }, { 1.0, 64 }, { 1.5, 67 }, { 2.0, 69 }, { 2.75, 67 }, { 3.25, 64 } };
     const double beat = 60.0 / 100.0;
     const double phraseLen = 8.0 * beat;   // 4 beats of playing + 4 beats of silence
+    const double twoPi = 6.283185307179586;
 
     for (double phraseStart = 0.0; phraseStart < seconds; phraseStart += phraseLen)
     {
         for (const auto& n : riff)
         {
             const double freq = 440.0 * std::pow (2.0, (n.midi - 69) / 12.0);
-            const auto period = static_cast<std::size_t> (sampleRate / freq);
             const auto start = static_cast<std::size_t> ((phraseStart + n.beat * beat) * sampleRate);
-            const auto len = static_cast<std::size_t> (0.42 * sampleRate);     // short, muted notes
-            const auto fadeOut = static_cast<std::size_t> (0.05 * sampleRate);
-            if (period < 2 || start >= total)
-                continue;
-
-            std::vector<float> ks (period);
-            float prevNoise = 0.0f;
-            for (auto& v : ks)
-            {
-                const float w = noise (rng);
-                v = 0.5f * (w + prevNoise);   // slightly darker pick
-                prevNoise = w;
-            }
-
-            std::size_t idx = 0;
-            float last = 0.0f;
+            const auto len = static_cast<std::size_t> (0.42 * sampleRate);
+            const auto fadeOut = static_cast<std::size_t> (0.06 * sampleRate);
+            const auto fadeInLen = static_cast<double> (0.004 * sampleRate);
             const float pan = 0.5f + 0.25f * std::sin (0.9f * static_cast<float> (n.midi));
+
             for (std::size_t i = 0; i < len && start + i < total; ++i)
             {
-                const float cur = ks[idx];
-                const float sm = 0.996f * 0.5f * (cur + last);
-                ks[idx] = sm;
-                last = cur;
-                idx = (idx + 1) % period;
+                const double t = static_cast<double> (i) / sampleRate;
+                const double ph = twoPi * freq * t;
+                // fundamental + two quieter harmonics that die away faster
+                const double tone = std::sin (ph) * std::exp (-t * 5.0)
+                                  + 0.35 * std::sin (2.0 * ph) * std::exp (-t * 8.0)
+                                  + 0.12 * std::sin (3.0 * ph) * std::exp (-t * 12.0);
 
-                // 3 ms fade-in so the note itself starts without a discontinuity
-                const float fadeIn = std::min (1.0f, static_cast<float> (i) / static_cast<float> (0.003 * sampleRate));
-                // raised-cosine fade-out so the note also ends without a discontinuity
-                float release = 1.0f;
+                // raised-cosine fades so a note neither starts nor ends with a discontinuity
+                double env = 1.0;
+                if (static_cast<double> (i) < fadeInLen)
+                    env = 0.5 - 0.5 * std::cos (3.141592653589793 * static_cast<double> (i) / fadeInLen);
                 if (i + fadeOut > len)
-                    release = 0.5f - 0.5f * std::cos (3.14159265f * static_cast<float> (len - i) / static_cast<float> (fadeOut));
-                const float s = 0.6f * cur * fadeIn * release;
-                out.l[start + i] += s * (1.0f - pan);
-                out.r[start + i] += s * pan;
+                    env *= 0.5 - 0.5 * std::cos (3.141592653589793 * static_cast<double> (len - i) / static_cast<double> (fadeOut));
+
+                const auto v = static_cast<float> (0.28 * tone * env);
+                out.l[start + i] += v * (1.0f - pan) * 2.0f * 0.7f;
+                out.r[start + i] += v * pan * 2.0f * 0.7f;
             }
         }
     }

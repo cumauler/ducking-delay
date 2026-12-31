@@ -39,7 +39,7 @@ int main (int argc, char** argv)
                  "GCC",
                 #endif
                  static_cast<int> (sizeof (void*) * 8));
-    std::printf ("Audio:       %.0f s stereo plucked-string phrase at %.0f Hz\n", seconds, sr);
+    std::printf ("Audio:       %.0f s stereo test phrase at %.0f Hz\n", seconds, sr);
     std::printf ("Settings:    time 380 ms, feedback 60 %%, mix 50 %%, duck 18 dB (ducking active)\n\n");
 
     const auto source = ddtest::makePluckPhrase (sr, seconds);
