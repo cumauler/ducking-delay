@@ -99,6 +99,8 @@ build/dd_bench     # processor load at every buffer size
 build/dd_render .  # write the four demo WAV files
 ```
 
+How it was built, and what was corrected along the way: [docs/PROCESS.md](docs/PROCESS.md).
+
 ## Layout
 
 ```
