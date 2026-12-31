@@ -36,7 +36,7 @@ ddtest::Stereo render (const ddtest::Stereo& in, double sr, const dd::Params& p,
             const int step = static_cast<int> (static_cast<double> (pos) / (0.35 * sr));
             dd::Params q = p;
             const float times[] = { 380.0f, 160.0f, 750.0f, 250.0f, 1200.0f, 500.0f };
-            const float mixes[] = { 0.5f, 0.2f, 0.8f, 0.35f, 1.0f, 0.0f };
+            const float mixes[] = { 0.5f, 0.3f, 0.6f, 0.35f, 0.5f, 0.4f };   // never fully dry or fully wet: that sounds like a drop-out
             const float fbs[]   = { 0.45f, 0.65f, 0.1f, 0.6f, 0.3f, 0.7f };
             const float tones[] = { 5500.0f, 900.0f, 14000.0f, 2500.0f };
             const float ducks[] = { 18.0f, 0.0f, 36.0f, 9.0f };
